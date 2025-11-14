@@ -1,14 +1,10 @@
 package src.iuh.fit.model;
 
 import java.io.BufferedReader;
-import java.io.File;
 import java.io.FileReader;
 import java.io.IOException;
 
 public class DS18B2Sensor {
-    public static final double DEVICE_NOT_FOUND = -1000.0;
-    public static final double TEMP_NOT_FOUND = -2000.0;
-
     private long delayTime;
     private String path;
     private String fileName;
@@ -30,80 +26,66 @@ public class DS18B2Sensor {
      */
     public void setDelayTime(long delayTime) {
         if (delayTime < 900) {
-            System.err.println("[DS18B2] Warming: Delay time >= 900ms");
-            this.delayTime = 900; // Set to minimum if invalid
-        } else {
-            this.delayTime = delayTime;
+            throw new IllegalArgumentException("[DS18B2] Warming: Delay time >= 10");
         }
+        this.delayTime = delayTime;
     }
-
-    public void setPath(String path) {
-        this.path = path;
-    }
-
-    public void setFileName(String fileName) {
-        this.fileName = fileName;
-    }
-
     // Tìm thư mục cảm biến
     private String findSensorFolder() {
-        File dir = new File(path);
-        File[] files = dir.listFiles((d, name) -> name.startsWith("28-"));
-        if (files != null && files.length > 0) {
-            return files[0].getName();
+        while (true) {
+            java.io.File dir = new java.io.File(path);
+            java.io.File[] files = dir.listFiles((d, name) -> name.startsWith("28-"));
+            if (files != null && files.length > 0) {
+                return files[0].getName();
+            }
+            System.out.println("[DS18B2] Finding the device...");
+            try {
+                Thread.sleep(delayTime);
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
         }
-        return null;
     }
     // Đọc nhiệt độ từ cảm biến
     public double readTemperature() {
-        String deviceFolder = null;
-        while (deviceFolder == null) {
-            deviceFolder = findSensorFolder();
-            if (deviceFolder == null) {
-                System.out.println("[DS18B2] Finding the device...");
-                try {
-                    Thread.sleep(delayTime);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return DEVICE_NOT_FOUND;
+        String deviceFolder = findSensorFolder();
+        String filePath = path + deviceFolder + "/" + fileName;
+
+        try (BufferedReader br = new BufferedReader(new FileReader(filePath))) {
+            String line;
+            String tempLine = null;
+
+            while ((line = br.readLine()) != null) {
+                if (line.contains("t=")) {
+                    tempLine = line;
                 }
             }
+            if (tempLine != null) {
+                String tempString = tempLine.split("t=")[1];
+                return Double.parseDouble(tempString) / 1000.0;
+            }
+        } catch (IOException e) {
+            System.out.println("[DS18B2] Finding temperature data...");
+            return Double.NaN;
         }
 
-        String filePath = path + deviceFolder + File.separator + fileName;
-        String line;
-        String tempLine = null;
+        System.out.println("[DS18B2] Finding temperature data...");
+        return Double.NaN;
+    }
+    // Thông báo nhiệt độ định kỳ
+    public void notifyTemp() {
+        while (true) {
+            double temp = readTemperature();
 
-        while (tempLine == null) {
-            try (BufferedReader br = new BufferedReader(new FileReader(filePath))) {
-                while ((line = br.readLine()) != null) {
-                    if (line.contains("t=")) {
-                        tempLine = line;
-                        break;
-                    }
-                }
-            } catch (IOException e) {
-                System.out.println("[DS18B2] Finding temperature data...");
-                try {
-                    Thread.sleep(delayTime);
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                    return TEMP_NOT_FOUND;
-                }
+            if (!Double.isNaN(temp)) {
+                System.out.printf("[DS18B2] Temperature: %.2f°C%n", temp);
             }
 
-            if (tempLine == null) {
-                System.out.println("[DS18B2] Finding temperature data...");
-                try {
-                    Thread.sleep(delayTime);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return TEMP_NOT_FOUND;
-                }
+            try {
+                Thread.sleep(delayTime);
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
             }
         }
-
-        String tempString = tempLine.split("t=")[1];
-        return Double.parseDouble(tempString) / 1000.0;
     }
 }

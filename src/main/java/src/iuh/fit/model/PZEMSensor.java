@@ -5,44 +5,33 @@ public class PZEMSensor {
     private long delayTime;
     private String portName;
     private int baudRate;
-    private PZEM_SLAVE slave;
+    private byte slaveId;
     private SerialPort port;
 
-    public PZEMSensor(long delayTime, String portName, int baudRate, PZEM_SLAVE slave) {
+    public PZEMSensor(long delayTime, String portName, int baudRate, byte slaveId) {
         setDelayTime(delayTime);
         this.portName = portName;
         this.baudRate = baudRate;
-        this.slave = slave;
+        this.slaveId = slaveId;
     }
 
     public void setDelayTime(long delayTime) {
-        if (delayTime < 900) {
-            System.err.println("[PZEM-004t] Warning: Delay time >= 900ms");
-            this.delayTime = 900; // Set to minimum if invalid
-        } else {
-            this.delayTime = delayTime;
+        if (delayTime < 10) {
+            // Chỉ là một cảnh báo, bạn có thể điều chỉnh
+            System.out.println("[PZEM-004t] Warning: Delay time >= 10");
         }
+        this.delayTime = delayTime;
     }
 
-    public void setPortName(String portName) {
-        this.portName = portName;
-    }
-
-    public void setBaudRate(int baudRate) {
-        this.baudRate = baudRate;
-    }
-
-    public void setSlave(PZEM_SLAVE slave) {
-        this.slave = slave;
+    public long getDelayTime() {
+        return delayTime;
     }
 
     // Mở kết nối UART
     public boolean openPort() {
-        if (port != null && port.isOpen()) {
-            return true; // Port is already open
-        }
         while (true) {
             port = SerialPort.getCommPort(portName);
+            // Baud rate 9600, 8 data bits, 1 stop bit, no parity [cite: 58]
             port.setComPortParameters(baudRate, 8, SerialPort.ONE_STOP_BIT, SerialPort.NO_PARITY);
             port.setComPortTimeouts(SerialPort.TIMEOUT_READ_BLOCKING, 1000, 0);
 
@@ -55,8 +44,7 @@ public class PZEMSensor {
             try {
                 Thread.sleep(delayTime);
             } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                return false;
+                throw new RuntimeException(e);
             }
         }
     }
@@ -79,51 +67,59 @@ public class PZEMSensor {
             }
         }
         try {
-            // Gửi lệnh đọc 10 register từ 0x0000 để lấy V, I, P, E, F, PF
-            byte[] readCmd = buildReadCommand(slave.getValue(), 0x0000, 10);
+            // Gửi lệnh đọc 7 register từ 0x0000 để lấy V, I, P, E
+            byte[] readCmd = buildReadCommand(slaveId, 0x0000, 7);
             port.writeBytes(readCmd, readCmd.length);
 
             // Chờ sensor phản hồi
             Thread.sleep(300);
 
-            // Phản hồi cho 10 thanh ghi = 1+1+1+20+2 = 25 bytes
-            byte[] buffer = new byte[25];
+            // Phản hồi cho 7 thanh ghi = 1+1+1+14+2 = 19 bytes
+            byte[] buffer = new byte[19];
             int len = port.readBytes(buffer, buffer.length);
 
             if (len > 0) {
-                // printBytes(buffer, len);
+                printBytes(buffer, len);
 
-                // Kiểm tra độ dài (25 bytes) và mã chức năng (0x04)
-                if (len >= 25 && buffer[1] == (byte)0x04 && buffer[2] == (byte)0x14) {
+                // Kiểm tra độ dài (19 bytes) và mã chức năng (0x04)
+                if (len >= 19 && buffer[1] == (byte)0x04 && buffer[2] == (byte)0x0E) {
                     return parseData(buffer);
                 } else {
                     System.out.println("[PZEM-004t] Invalid format data (" + len + " bytes), FC: " + String.format("%02X", buffer[1]));
                 }
             } else {
-                System.out.println("[PZEM-004t] Cannot read data from port! Retrying...");
-                try {
-                    Thread.sleep(delayTime);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    return null;
-                }
+                System.out.println("[PZEM-004t] Cannot read data from port!");
             }
         } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            System.err.println("[PZEM-004t] PZEM read interrupted: " + e.getMessage());
+            throw new RuntimeException(e);
         } catch (Exception e) {
-            System.err.println("[PZEM-004t] Error during read: " + e.getMessage());
-            closePort(); // Attempt to close and reopen on error
-            openPort();
+            System.out.println("Error during read: " + e.getMessage());
+            closePort();
         }
         return null;
+    }
+
+    public void notifyData() {
+        while (true) {
+            PZEMData data = readData();
+
+            if (data != null) {
+                data.toString();
+            }
+
+            try {
+                Thread.sleep(delayTime);
+            } catch (InterruptedException e) {
+                throw new RuntimeException(e);
+            }
+        }
     }
 
     // Tạo lệnh đọc Modbus với CRC16
     private byte[] buildReadCommand(byte slaveId, int startAddress, int numRegisters) {
         byte[] cmd = new byte[8];
         cmd[0] = slaveId;
-        cmd[1] = 0x04; // Read Input Registers
+        cmd[1] = 0x04; // SỬA LỖI: Dùng 0x04 (Read Input Registers)
         cmd[2] = (byte)(startAddress >> 8);
         cmd[3] = (byte)(startAddress & 0xFF);
         cmd[4] = (byte)(numRegisters >> 8);
@@ -144,7 +140,7 @@ public class PZEMSensor {
             for (int j = 0; j < 8; j++) {
                 if ((crc & 0x0001) != 0) {
                     crc >>= 1;
-                    crc ^= 0xA001; // Polynomial 0xA001
+                    crc ^= 0xA001; // Polynomial 0xA001 [cite: 115]
                 } else {
                     crc >>= 1;
                 }
@@ -162,22 +158,19 @@ public class PZEMSensor {
     }
 
     /**
-     * Phân tích 20 byte payload từ phản hồi Modbus.
-     * Cấu trúc data[] (25 bytes):
-     * [0] = Slave ID
-     * [1] = Func Code (0x04)
-     * [2] = Byte Count (0x14 = 20)
-     * [3-4] = Voltage
-     * [5-6] = Current (Low Word)
-     * [7-8] = Current (High Word)
-     * [9-10] = Power (Low Word)
-     * [11-12] = Power (High Word)
-     * [13-14] = Energy (Low Word)
-     * [15-16] = Energy (High Word)
-     * [17-18] = Frequency
-     * [19-20] = Power Factor
-     * [21-22] = Alarm Status
-     * [23-24] = CRC
+         * Phân tích 14 byte payload từ phản hồi Modbus.
+         * Cấu trúc data[] (19 bytes):
+         * [0] = Slave ID
+         * [1] = Func Code (0x04)
+         * [2] = Byte Count (0x0E = 14)
+         * [3-4] = Voltage
+         * [5-6] = Current (Low Word)
+         * [7-8] = Current (High Word)
+         * [9-10] = Power (Low Word)
+         * [11-12] = Power (High Word)
+         * [13-14] = Energy (Low Word)
+         * [15-16] = Energy (High Word)
+         * [17-18] = CRC
      */
     private PZEMData parseData(byte[] data) {
         int voltageRaw = ((data[3] & 0xFF) << 8) | (data[4] & 0xFF);
@@ -198,13 +191,7 @@ public class PZEMSensor {
         long energyRaw = (energyHigh << 16) | energyLow;
         double e = energyRaw;
 
-        int frequencyRaw = ((data[17] & 0xFF) << 8) | (data[18] & 0xFF);
-        double f = frequencyRaw / 10.0;
-
-        int powerFactorRaw = ((data[19] & 0xFF) << 8) | (data[20] & 0xFF);
-        double pf = powerFactorRaw / 100.0;
-
-        return new PZEMData(v, i, p, e, f, pf);
+        return new PZEMData(v, i, p, e);
     }
 
     // Inner class để lưu dữ liệu đo
@@ -213,16 +200,12 @@ public class PZEMSensor {
         private final double current;
         private final double power;
         private final double energy;
-        private final double frequency;
-        private final double powerFactor;
 
-        public PZEMData(double voltage, double current, double power, double energy, double frequency, double powerFactor) {
+        public PZEMData(double voltage, double current, double power, double energy) {
             this.voltage = voltage;
             this.current = current;
             this.power = power;
             this.energy = energy;
-            this.frequency = frequency;
-            this.powerFactor = powerFactor;
         }
 
         public double getVoltage() {
@@ -241,18 +224,11 @@ public class PZEMSensor {
             return energy;
         }
 
-        public double getFrequency() {
-            return frequency;
-        }
-
-        public double getPowerFactor() {
-            return powerFactor;
-        }
-
         @Override
         public String toString() {
-            String dataStr = String.format("[PZEM-004t] V: %.1f V, I: %.3f A, P: %.1f W, E: %.0f Wh, F: %.1f Hz, PF: %.2f",
-                    voltage, current, power, energy, frequency, powerFactor);
+            // Sửa %.1f Wh thành %.0f Wh vì độ phân giải là 1Wh [cite: 43]
+            String dataStr = String.format("[PZEM-004t] V: %.1f V, I: %.3f A, P: %.1f W, E: %.0f Wh",
+                    voltage, current, power, energy);
             System.out.println(dataStr);
             return dataStr;
         }
