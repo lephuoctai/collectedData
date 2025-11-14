@@ -1,4 +1,5 @@
 package src.iuh.fit.model;
+
 import com.fazecast.jSerialComm.SerialPort;
 
 public class PZEMSensor {
@@ -104,7 +105,7 @@ public class PZEMSensor {
             PZEMData data = readData();
 
             if (data != null) {
-                data.toString();
+                System.out.println(data.toString());
             }
 
             try {
@@ -196,10 +197,10 @@ public class PZEMSensor {
 
     // Inner class để lưu dữ liệu đo
     public static class PZEMData {
-        private final double voltage;
-        private final double current;
-        private final double power;
-        private final double energy;
+        private final Double voltage;
+        private final Double current;
+        private final Double power;
+        private final Double energy;
 
         public PZEMData(double voltage, double current, double power, double energy) {
             this.voltage = voltage;
@@ -208,29 +209,26 @@ public class PZEMSensor {
             this.energy = energy;
         }
 
-        public double getVoltage() {
+        public Double getVoltage() {
             return voltage;
         }
 
-        public double getCurrent() {
+        public Double getCurrent() {
             return current;
         }
 
-        public double getPower() {
+        public Double getPower() {
             return power;
         }
 
-        public double getEnergy() {
+        public Double getEnergy() {
             return energy;
         }
 
         @Override
         public String toString() {
-            // Sửa %.1f Wh thành %.0f Wh vì độ phân giải là 1Wh [cite: 43]
-            String dataStr = String.format("[PZEM-004t] V: %.1f V, I: %.3f A, P: %.1f W, E: %.0f Wh",
+            return String.format("Voltage: %.1fV, Current: %.3fA, Power: %.1fW, Energy: %.3fkWh",
                     voltage, current, power, energy);
-            System.out.println(dataStr);
-            return dataStr;
         }
     }
 }
