@@ -1,0 +1,172 @@
+### ========================================
+### BIẾN MÔI TRƯỜNG (VARIABLES)
+### ========================================
+@host = http://localhost:8080
+@apiPrefix = /api/v1
+@sensorReadingsEp = {{host}}{{apiPrefix}}/sensor-readings
+
+# Biến dùng chung
+@sensorId = 1
+@readingId = 1
+
+# Biến cho truy vấn thời gian
+@startTime = 2024-01-15T00:00:00Z
+@endTime = 2024-01-15T23:59:59Z
+
+# Biến cho xác thực (Admin)
+@authToken = Bearer YOUR_ADMIN_TOKEN_HERE
+
+### ========================================
+### 1. DATA INGESTION APIs (IoT Device Upload)
+### ========================================
+
+### Gửi 1 sensor reading (Client timestamp)
+# @name createSingleReading
+POST {{sensorReadingsEp}}
+Content-Type: application/json
+
+{
+    "sensorId": {{sensorId}},
+    "tempC": 25.5,
+    "volt": 220.0,
+    "ampe": 1.5,
+    "watt": 330.0,
+    "wattHour": 165.0,
+    "hz": 50.0,
+    "powerFactor": 0.95,
+    "timestamp": "2024-01-15T10:30:00Z"
+}
+
+###
+
+### Gửi nhiều sensor readings (Batch Upload)
+# @name createBatchReadings
+POST {{sensorReadingsEp}}/batch
+Content-Type: application/json
+
+{
+    "readings": [
+        {
+            "sensorId": 1,
+            "tempC": 25.5,
+            "volt": 220.0,
+            "ampe": 1.5,
+            "watt": 330.0,
+            "wattHour": 165.0,
+            "hz": 50.0,
+            "powerFactor": 0.95,
+            "timestamp": "2024-01-15T10:30:00Z"
+        },
+        {
+            "sensorId": 1,
+            "tempC": 26.0,
+            "volt": 221.0,
+            "ampe": 1.6,
+            "watt": 335.0,
+            "wattHour": 167.5,
+            "hz": 50.1,
+            "powerFactor": 0.94,
+            "timestamp": "2024-01-15T10:31:00Z"
+        },
+        {
+            "sensorId": 2,
+            "tempC": 24.8,
+            "volt": 219.5,
+            "ampe": 1.4,
+            "watt": 325.0,
+            "wattHour": 162.5,
+            "hz": 49.9,
+            "powerFactor": 0.96,
+            "timestamp": "2024-01-15T10:30:00Z"
+        }
+    ]
+}
+
+###
+
+### Gửi 1 sensor reading (Server timestamp)
+# @name createAutoTimestampReading
+POST {{sensorReadingsEp}}/auto-timestamp
+Content-Type: application/json
+
+{
+    "sensorId": {{sensorId}},
+    "tempC": 25.5,
+    "volt": 220.0,
+    "ampe": 1.5,
+    "watt": 330.0,
+    "wattHour": 165.0,
+    "hz": 50.0,
+    "powerFactor": 0.95
+}
+
+### ========================================
+### 2. QUERY APIs (Lấy dữ liệu đã lưu)
+### ========================================
+
+### Lấy danh sách sensor readings (pagination)
+# @name getAllReadings
+GET {{sensorReadingsEp}}?page=0&size=20
+
+###
+
+### Lấy sensor reading theo ID
+# @name getReadingById
+GET {{sensorReadingsEp}}/{{readingId}}
+
+###
+
+### Lấy readings theo sensor ID (pagination)
+# @name getReadingsBySensor
+GET {{sensorReadingsEp}}/sensor/{{sensorId}}?page=0&size=50
+
+###
+
+### Lấy readings theo sensor ID và khoảng thời gian
+# @name getReadingsBySensorTime
+GET {{sensorReadingsEp}}/sensor/{{sensorId}}/time-range?startTime={{startTime}}&endTime={{endTime}}&page=0&size=100
+
+###
+
+### Lấy readings mới nhất theo sensor ID
+# @name getLatestReadings
+GET {{sensorReadingsEp}}/sensor/{{sensorId}}/latest?limit=10
+
+###
+
+### Lấy thống kê theo sensor ID và khoảng thời gian
+# @name getStatistics
+GET {{sensorReadingsEp}}/sensor/{{sensorId}}/statistics?startTime={{startTime}}&endTime={{endTime}}
+
+###
+
+### Lấy readings theo nhiều sensor IDs
+# @name getReadingsByMultipleSensors
+POST {{sensorReadingsEp}}/by-sensors
+Content-Type: application/json
+
+{
+    "sensorIds": [1, 2, 3],
+    "startTime": "{{startTime}}",
+    "endTime": "{{endTime}}",
+    "page": 0,
+    "size": 100
+}
+
+### ========================================
+### 3. ADMIN APIs (Xoá dữ liệu)
+### ========================================
+
+### Xóa sensor reading (Yêu cầu Admin Token)
+# @name deleteReadingById
+DELETE {{sensorReadingsEp}}/{{readingId}}
+Authorization: {{authToken}}
+
+###
+
+### Xóa readings theo sensor ID và khoảng thời gian (Yêu cầu Admin Token)
+# @name deleteReadingsByTime
+DELETE {{sensorReadingsEp}}/sensor/{{sensorId}}/time-range?startTime=2024-01-01T00:00:00Z&endTime=2024-01-14T23:59:59Z
+Authorization: {{authToken}}
+
+###
